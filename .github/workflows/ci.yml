@@ -58,13 +58,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          build_type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || true)
+          build_type=""
+          if response=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type' 2>&1); then
+            build_type=$response
+          else
+            error=${response//$'\n'/ }
+          fi
           if [ "$build_type" = "workflow" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Deploy skipped::GitHub Pages is not set to deploy from GitHub Actions. In Settings > Pages, set Source to GitHub Actions, then re-run this workflow."
+            exit 0
           fi
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          # Say which case this is, so the notice shows what to change.
+          if [ "$build_type" = "legacy" ]; then
+            reason="GitHub Pages deploys from a branch, not from GitHub Actions."
+          elif [ -n "$build_type" ]; then
+            reason="GitHub Pages uses an unexpected source ($build_type)."
+          else
+            reason="GitHub Pages is not enabled for this repository (${error:-no details})."
+          fi
+          reason=${reason//'%'/'%25'}
+          echo "::notice title=Deploy skipped::$reason In Settings > Pages > Build and deployment, set Source to GitHub Actions, then re-run this workflow."
 
   deploy:
     name: Deploy to GitHub Pages
